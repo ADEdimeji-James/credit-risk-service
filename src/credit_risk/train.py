@@ -70,6 +70,15 @@ class TrainingData:
     groups: ColumnGroups
 
 
+def add_all_features(df: pd.DataFrame, config: Config) -> pd.DataFrame:
+    """Row-wise features, plus bureau aggregates when enabled. Used for training and hold-out."""
+    frame = add_features(df)
+    if config.bureau.enabled:
+        bureau_agg = aggregate_bureau(load_bureau(config.paths.bureau_path), config.data.id_col)
+        frame = add_bureau_features(frame, bureau_agg, config.data.id_col)
+    return frame
+
+
 def prepare_training_data(config: Config) -> TrainingData:
     """Load data, set the hold-out aside, add features. Shared by train.py and calibrate.py."""
     # 1. Data and the fixed hold-out. The hold-out rows are not used here.
@@ -82,10 +91,7 @@ def prepare_training_data(config: Config) -> TrainingData:
     )
 
     # 2. Row-wise features (+ bureau aggregates) and explicit column groups.
-    frame = add_features(train_df)
-    if config.bureau.enabled:
-        bureau_agg = aggregate_bureau(load_bureau(config.paths.bureau_path), config.data.id_col)
-        frame = add_bureau_features(frame, bureau_agg, config.data.id_col)
+    frame = add_all_features(train_df, config)
     X, y = select_model_inputs(frame, config)
     groups = resolve_column_groups(X, config)
     logger.info(

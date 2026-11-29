@@ -165,6 +165,21 @@ class ExplainConfig:
 
 
 @dataclass(frozen=True)
+class FairnessConfig:
+    attributes: list[str]             # audited columns; AGE_BAND is derived from DAYS_BIRTH
+    age_bins: list[float]             # age band edges in years, left-closed
+    min_group_size: int               # smaller groups are reported but never flagged (too noisy)
+    calibration_gap_tolerance: float  # flag |mean predicted - observed default rate| above this
+    error_ratio_tolerance: float      # flag group FPR or FNR above this multiple of the overall rate
+
+    def __post_init__(self) -> None:
+        if sorted(self.age_bins) != list(self.age_bins) or len(self.age_bins) < 3:
+            raise ConfigError("fairness.age_bins must be >= 3 increasing edges")
+        if self.min_group_size < 1 or self.calibration_gap_tolerance <= 0 or self.error_ratio_tolerance <= 1:
+            raise ConfigError("fairness: min_group_size >= 1, gap tolerance > 0, ratio tolerance > 1")
+
+
+@dataclass(frozen=True)
 class MlflowConfig:
     experiment_name: str
     db_path: Path       # SQLite tracking database (MLflow 3's default backend)
@@ -189,6 +204,7 @@ class Config:
     calibration: CalibrationConfig
     policy: PolicyConfig
     explain: ExplainConfig
+    fairness: FairnessConfig
     mlflow: MlflowConfig
 
 

@@ -143,6 +143,14 @@ explain:
   sample_size: 20000   # stratified sample of training applicants for global importance
   top_k: 5             # reason codes per applicant (what /explain will return)
 
+# Segment and fairness audit (Stage 6 step 5): python -m credit_risk.fairness --config configs/base.yaml
+fairness:
+  attributes: [CODE_GENDER, AGE_BAND, NAME_FAMILY_STATUS, REGION_RATING_CLIENT]  # region = ethnicity proxy
+  age_bins: [18, 25, 35, 45, 55, 120]   # 18-24, 25-34, 35-44, 45-54, 55+
+  min_group_size: 1000                  # e.g. CODE_GENDER=XNA (4 rows) is shown but not flagged
+  calibration_gap_tolerance: 0.01       # ASSUMPTION: within 1 percentage point of the group's real rate
+  error_ratio_tolerance: 1.25           # ASSUMPTION: FPR/FNR at most 1.25x the overall rate
+
 mlflow:
   experiment_name: credit-risk-baseline
   db_path: mlflow.db          # SQLite tracking database (MLflow 3 default backend); git-ignored
