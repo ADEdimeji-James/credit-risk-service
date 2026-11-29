@@ -76,6 +76,13 @@ features:
     - AMT_INCOME_TOTAL
     - AMT_CREDIT
     - AMT_ANNUITY
+  # Saved next to the out-of-fold predictions (with protected_cols) for the Stage 6
+  # segment and fairness audit. Region rating = ethnicity proxy; the other two = age proxies.
+  audit_cols:
+    - REGION_RATING_CLIENT
+    - REGION_RATING_CLIENT_W_CITY
+    - EXT_SOURCE_1
+    - EMPLOYED_PLACEHOLDER
 
 # Credit-bureau aggregates per applicant (src/credit_risk/bureau.py). Stage 5.
 # Reproduce the Stage 4 baseline with:  --set bureau.enabled=false
@@ -111,6 +118,14 @@ model:
       reg_lambda: 1.0
       verbose: -1
       # no class weights / is_unbalance: keeps probabilities closer to calibrated (Stage 4 lesson)
+
+# Probability calibration (Stage 6): python -m credit_risk.calibrate --config configs/base.yaml
+# Raw model only (e.g. for LR):  --set "calibration.methods=[]"
+calibration:
+  methods: [sigmoid, isotonic]
+  inner_folds: 5     # calibrator learns from 5-fold predictions inside each training fold
+  ensemble: false    # one LightGBM + one calibrator: what /predict and /explain will load
+  n_bins: 20         # equal-count bins (~12k applicants each) for the reliability table and ECE
 
 mlflow:
   experiment_name: credit-risk-baseline

@@ -18,6 +18,7 @@ import argparse
 import logging
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,12 @@ from credit_risk.bureau import add_bureau_features, aggregate_bureau, load_burea
 from credit_risk.config import Config, config_to_dict, load_config, project_root_for
 from credit_risk.data import load_applications, load_or_create_holdout_ids, split_train_holdout
 from credit_risk.evaluate import evaluate_predictions
-from credit_risk.features import add_features, resolve_column_groups, select_model_inputs
+from credit_risk.features import (
+    ColumnGroups,
+    add_features,
+    resolve_column_groups,
+    select_model_inputs,
+)
 from credit_risk.pipeline import build_pipeline
 
 logger = logging.getLogger("credit_risk.train")
@@ -54,13 +60,54 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+@dataclass(frozen=True)
+class TrainingData:
+    """The training part (hold-out removed), ready for modelling."""
+
+    frame: pd.DataFrame  # all columns incl. ID, target, protected and engineered features
+    X: pd.DataFrame      # model inputs (same rows and index as frame)
+    y: pd.Series
+    groups: ColumnGroups
+
+
+def prepare_training_data(config: Config) -> TrainingData:
+    """Load data, set the hold-out aside, add features. Shared by train.py and calibrate.py."""
+    # 1. Data and the fixed hold-out. The hold-out rows are not used here.
+    df = load_applications(config.paths.train_path)
+    holdout_ids = load_or_create_holdout_ids(df, config)
+    train_df, _holdout_df = split_train_holdout(df, holdout_ids, config.data.id_col)
+    logger.info(
+        "Training part: %d rows (default rate %.4f); hold-out set aside: %d rows",
+        len(train_df), train_df[config.data.target_col].mean(), len(holdout_ids),
+    )
+
+    # 2. Row-wise features (+ bureau aggregates) and explicit column groups.
+    frame = add_features(train_df)
+    if config.bureau.enabled:
+        bureau_agg = aggregate_bureau(load_bureau(config.paths.bureau_path), config.data.id_col)
+        frame = add_bureau_features(frame, bureau_agg, config.data.id_col)
+    X, y = select_model_inputs(frame, config)
+    groups = resolve_column_groups(X, config)
+    logger.info(
+        "Model inputs: %d columns %s",
+        X.shape[1], {name: len(cols) for name, cols in groups.as_dict().items()},
+    )
+    return TrainingData(frame=frame, X=X, y=y, groups=groups)
+
+
+def outer_folds(config: Config) -> StratifiedKFold:
+    """The outer CV split shared by train.py and calibrate.py. Same seed + same rows in
+    the same order = the same folds, so the two commands compare fold by fold."""
+    return StratifiedKFold(n_splits=config.split.cv_folds, shuffle=True, random_state=config.seed)
+
+
 def cross_validate(
     pipeline: Pipeline, X: pd.DataFrame, y: pd.Series, config: Config
 ) -> list[dict[str, float]]:
     """Stratified K-fold CV. A fresh copy of the pipeline is fitted on each training fold,
     so every learned value (medians, scales, categories, coefficients) comes from that
     fold only, and the validation fold is scored as unseen data."""
-    folds = StratifiedKFold(n_splits=config.split.cv_folds, shuffle=True, random_state=config.seed)
+    folds = outer_folds(config)
     results = []
     for fold, (train_idx, valid_idx) in enumerate(folds.split(X, y), start=1):
         start = time.perf_counter()
@@ -136,24 +183,10 @@ def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     config = load_config(args.config, args.overrides)
 
-    # 1. Data and the fixed hold-out. The hold-out rows are not used in this stage.
-    df = load_applications(config.paths.train_path)
-    holdout_ids = load_or_create_holdout_ids(df, config)
-    train_df, _holdout_df = split_train_holdout(df, holdout_ids, config.data.id_col)
-    logger.info(
-        "Training part: %d rows (default rate %.4f); hold-out set aside: %d rows",
-        len(train_df), train_df[config.data.target_col].mean(), len(holdout_ids),
-    )
-
-    # 2. Row-wise features (+ bureau aggregates) and explicit column groups.
-    features_df = add_features(train_df)
-    if config.bureau.enabled:
-        bureau_agg = aggregate_bureau(load_bureau(config.paths.bureau_path), config.data.id_col)
-        features_df = add_bureau_features(features_df, bureau_agg, config.data.id_col)
-    X, y = select_model_inputs(features_df, config)
-    groups = resolve_column_groups(X, config)
+    # 1-2. Data, hold-out set aside, features.
+    data = prepare_training_data(config)
+    X, y, groups = data.X, data.y, data.groups
     group_sizes = {name: len(cols) for name, cols in groups.as_dict().items()}
-    logger.info("Model inputs: %d columns %s", X.shape[1], group_sizes)
 
     pipeline = build_pipeline(config.model.name, config.model.active_params, groups, config.seed)
 

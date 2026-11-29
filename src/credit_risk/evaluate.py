@@ -1,10 +1,18 @@
-"""Evaluation metrics: ranking quality (PR-AUC, ROC-AUC, Gini, KS) and naira profit.
+"""Evaluation metrics: ranking quality (PR-AUC, ROC-AUC, Gini, KS), naira profit and
+calibration (Brier, log loss, reliability table, ECE).
 
 Interview-critical (rewrite from memory once): expected_profit_per_application.
 """
 
 import numpy as np
-from sklearn.metrics import average_precision_score, roc_auc_score, roc_curve
+import pandas as pd
+from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
+    log_loss,
+    roc_auc_score,
+    roc_curve,
+)
 
 from credit_risk.config import CostsConfig
 
@@ -60,4 +68,54 @@ def evaluate_predictions(
         "approval_rate": float(1 - declined.mean()),
         # Of the real defaulters, the share we would decline (recall at the threshold).
         "default_capture_rate": float(declined[y == 1].mean()),
+    }
+
+
+def calibration_table(y_true: np.ndarray, p_default: np.ndarray, n_bins: int) -> pd.DataFrame:
+    """Reliability table: sort applicants by predicted P(default), cut them into n_bins
+    groups of equal size, and compare each group's average prediction with its actual
+    default rate. Perfectly calibrated: mean_predicted == observed_rate in every bin.
+
+    Equal-count bins (not equal-width) because most predictions sit below 0.2: equal-width
+    bins would leave the top bins with a handful of applicants and noisy rates.
+    """
+    y = np.asarray(y_true, dtype=np.float64)
+    p = np.asarray(p_default, dtype=np.float64)
+    order = np.argsort(p, kind="stable")
+    bins = np.empty(len(p), dtype=np.int64)
+    bins[order] = np.arange(len(p)) * n_bins // len(p)  # rank -> bin 0 .. n_bins-1
+    table = (
+        pd.DataFrame({"bin": bins, "p": p, "y": y})
+        .groupby("bin")
+        .agg(
+            n=("y", "size"),
+            mean_predicted=("p", "mean"),
+            observed_rate=("y", "mean"),
+            p_min=("p", "min"),
+            p_max=("p", "max"),
+        )
+    )
+    return table.reset_index()
+
+
+def calibration_metrics(y_true: np.ndarray, p_default: np.ndarray, n_bins: int) -> dict[str, float]:
+    """How close predicted probabilities are to observed default rates.
+
+    - brier: mean squared gap between prediction and outcome (0/1). Lower is better.
+    - log_loss: punishes confident wrong predictions hardest. Lower is better.
+    - ece: expected calibration error, the size-weighted average |predicted - observed|
+      over the reliability bins. 0.01 = predictions off by 1 percentage point on average.
+    - mean_predicted vs observed_rate: calibration "in the large" (is the average right?).
+    """
+    y = np.asarray(y_true, dtype=np.float64)
+    p = np.asarray(p_default, dtype=np.float64)
+    table = calibration_table(y, p, n_bins)
+    weights = table["n"] / table["n"].sum()
+    ece = float((weights * (table["mean_predicted"] - table["observed_rate"]).abs()).sum())
+    return {
+        "brier": float(brier_score_loss(y, p)),
+        "log_loss": float(log_loss(y, p, labels=[0, 1])),
+        "ece": ece,
+        "mean_predicted": float(p.mean()),
+        "observed_rate": float(y.mean()),
     }

@@ -80,6 +80,7 @@ class FeaturesConfig:
     protected_cols: list[str]
     redundant_cols: list[str]
     money_cols: list[str]
+    audit_cols: list[str]  # saved next to OOF predictions for the Stage 6 segment audit
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,28 @@ class ModelConfig:
         return self.params[self.name]
 
 
+CALIBRATION_METHODS = ("sigmoid", "isotonic")
+
+
+@dataclass(frozen=True)
+class CalibrationConfig:
+    methods: list[str]  # calibrators compared against the raw model (Stage 6)
+    inner_folds: int    # CV inside each training fold; the calibrator learns from these predictions
+    ensemble: bool      # False: one base model + one calibrator (what the API will serve)
+    n_bins: int         # equal-count bins for the reliability table and ECE
+
+    def __post_init__(self) -> None:
+        unknown = sorted(set(self.methods) - set(CALIBRATION_METHODS))
+        if unknown:
+            raise ConfigError(
+                f"calibration.methods: unknown {unknown}; allowed: {list(CALIBRATION_METHODS)}"
+            )
+        if self.inner_folds < 2:
+            raise ConfigError(f"calibration.inner_folds must be >= 2, got {self.inner_folds}")
+        if self.n_bins < 2:
+            raise ConfigError(f"calibration.n_bins must be >= 2, got {self.n_bins}")
+
+
 @dataclass(frozen=True)
 class MlflowConfig:
     experiment_name: str
@@ -131,6 +154,7 @@ class Config:
     features: FeaturesConfig
     bureau: BureauConfig
     model: ModelConfig
+    calibration: CalibrationConfig
     mlflow: MlflowConfig
 
 
