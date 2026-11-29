@@ -127,6 +127,22 @@ calibration:
   ensemble: false    # one LightGBM + one calibrator: what /predict and /explain will load
   n_bins: 20         # equal-count bins (~12k applicants each) for the reliability table and ECE
 
+# Decision policy (Stage 6 step 3): python -m credit_risk.policy --config configs/base.yaml
+# Bands: approve if P <= t_low; officer review if t_low < P <= t_high; decline if P > t_high.
+policy:
+  oof_run: calib_lgbm_bureau   # reads data/processed/oof_calib_lgbm_bureau.parquet
+  method: sigmoid              # chosen in Stage 6: same ranking as raw, fixes top-end over-prediction
+  review_share: 0.05           # ASSUMPTION: officers can review 5% of applications
+  approval_floor: 0.90         # ASSUMPTION: decline at most 10% of applicants
+  sensitivity_c_fn:            # L x (1 - recovery), L = 500,000
+    - 500000                   # 0% recovery  -> p* = 0.200
+    - 300000                   # 40% recovery -> p* = 0.294
+
+# SHAP analysis (Stage 6 step 4): python -m credit_risk.explain --config configs/base.yaml
+explain:
+  sample_size: 20000   # stratified sample of training applicants for global importance
+  top_k: 5             # reason codes per applicant (what /explain will return)
+
 mlflow:
   experiment_name: credit-risk-baseline
   db_path: mlflow.db          # SQLite tracking database (MLflow 3 default backend); git-ignored

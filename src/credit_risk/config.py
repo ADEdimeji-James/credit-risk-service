@@ -132,6 +132,38 @@ class CalibrationConfig:
             raise ConfigError(f"calibration.n_bins must be >= 2, got {self.n_bins}")
 
 
+BAND_SOURCES = ("raw", *CALIBRATION_METHODS)
+
+
+@dataclass(frozen=True)
+class PolicyConfig:
+    oof_run: str                  # run name of the calibrate output to read (oof_<run>.parquet)
+    method: str                   # which OOF probabilities drive the policy: raw / sigmoid / isotonic
+    review_share: float           # officer review capacity, as a share of all applications
+    approval_floor: float         # minimum share approved or sent to review (max decline = 1 - floor)
+    sensitivity_c_fn: list[float]  # c_fn under other recovery assumptions (sensitivity only)
+
+    def __post_init__(self) -> None:
+        if self.method not in BAND_SOURCES:
+            raise ConfigError(f"policy.method must be one of {list(BAND_SOURCES)}, got {self.method!r}")
+        if not 0.0 < self.review_share < 1.0:
+            raise ConfigError(f"policy.review_share must be in (0, 1), got {self.review_share}")
+        if not 0.0 < self.approval_floor <= 1.0:
+            raise ConfigError(f"policy.approval_floor must be in (0, 1], got {self.approval_floor}")
+        if any(c <= 0 for c in self.sensitivity_c_fn):
+            raise ConfigError("policy.sensitivity_c_fn values must be positive")
+
+
+@dataclass(frozen=True)
+class ExplainConfig:
+    sample_size: int  # applicants (stratified sample) for the global SHAP analysis
+    top_k: int        # reason codes per applicant
+
+    def __post_init__(self) -> None:
+        if self.sample_size < 100 or self.top_k < 1:
+            raise ConfigError("explain.sample_size must be >= 100 and explain.top_k >= 1")
+
+
 @dataclass(frozen=True)
 class MlflowConfig:
     experiment_name: str
@@ -155,6 +187,8 @@ class Config:
     bureau: BureauConfig
     model: ModelConfig
     calibration: CalibrationConfig
+    policy: PolicyConfig
+    explain: ExplainConfig
     mlflow: MlflowConfig
 
 
