@@ -40,7 +40,8 @@ from credit_risk.evaluate import (
     expected_profit_per_application,
 )
 from credit_risk.pipeline import build_pipeline
-from credit_risk.train import _git_commit, _setup_mlflow, outer_folds, prepare_training_data
+from credit_risk.tracking import git_commit, setup_mlflow
+from credit_risk.train import outer_folds, prepare_training_data
 
 logger = logging.getLogger("credit_risk.calibrate")
 
@@ -207,9 +208,9 @@ def main(argv: list[str] | None = None) -> None:
     pd.concat(tables, names=["method"]).to_csv(report_dir / "reliability.csv")
     plot_reliability(tables, report_dir / "reliability.png")
 
-    _setup_mlflow(config)
+    setup_mlflow(config)
     with mlflow.start_run(run_name=args.run_name) as run:
-        mlflow.set_tags({"stage": "6", "step": "calibration", "git_commit": _git_commit(args.config)})
+        mlflow.set_tags({"stage": "6", "step": "calibration", "git_commit": git_commit(args.config)})
         mlflow.log_params({
             "model": config.model.name,
             "bureau_enabled": config.bureau.enabled,

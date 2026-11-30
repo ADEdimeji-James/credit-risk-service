@@ -26,13 +26,12 @@ import logging
 from dataclasses import replace
 from pathlib import Path
 
-import mlflow
 import numpy as np
 import pandas as pd
 
 from credit_risk.config import Config, CostsConfig, load_config, project_root_for
 from credit_risk.evaluate import approve_all_profit, expected_profit_per_application
-from credit_risk.train import _git_commit, _setup_mlflow
+from credit_risk.tracking import git_commit, setup_mlflow
 
 logger = logging.getLogger("credit_risk.policy")
 
@@ -182,6 +181,8 @@ def plot_policy(curves: dict[str, pd.DataFrame], sens: pd.DataFrame, t_low: floa
 
 
 def main(argv: list[str] | None = None) -> None:
+    import mlflow  # train extra; kept out of module scope so the API can import assign_band
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", required=True)
@@ -228,9 +229,9 @@ def main(argv: list[str] | None = None) -> None:
     (report_dir / "policy.json").write_text(json.dumps(policy, indent=2), encoding="utf-8")
     plot_policy(curves, sens, t_low, t_high, report_dir / "profit_curve.png")
 
-    _setup_mlflow(config)
+    setup_mlflow(config)
     with mlflow.start_run(run_name=args.run_name or f"policy_{pol.method}") as run:
-        mlflow.set_tags({"stage": "6", "step": "policy", "git_commit": _git_commit(args.config)})
+        mlflow.set_tags({"stage": "6", "step": "policy", "git_commit": git_commit(args.config)})
         mlflow.log_params({"oof_run": pol.oof_run, "method": pol.method, "review_share": pol.review_share,
                            "approval_floor": pol.approval_floor, "p_star": round(costs.threshold, 4)})
         mlflow.log_metrics({"t_low": t_low, "t_high": t_high,

@@ -24,7 +24,6 @@ import logging
 import time
 from pathlib import Path
 
-import mlflow
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
@@ -32,7 +31,7 @@ from sklearn.pipeline import Pipeline
 
 from credit_risk.config import load_config, project_root_for
 from credit_risk.pipeline import build_pipeline
-from credit_risk.train import _git_commit, _setup_mlflow, prepare_training_data
+from credit_risk.tracking import git_commit, setup_mlflow
 
 logger = logging.getLogger("credit_risk.explain")
 
@@ -78,6 +77,12 @@ def plot_importance(importance: pd.DataFrame, path: Path, top: int = 20) -> None
 
 
 def main(argv: list[str] | None = None) -> None:
+    # Training-only imports, kept out of module scope so the API can import
+    # shap_contributions and reason_codes without mlflow.
+    import mlflow
+
+    from credit_risk.train import prepare_training_data
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", required=True)
@@ -157,9 +162,9 @@ def main(argv: list[str] | None = None) -> None:
     examples_path = config.paths.processed_dir / "shap_examples.csv"
     examples_df.to_csv(examples_path, index=False)
 
-    _setup_mlflow(config)
+    setup_mlflow(config)
     with mlflow.start_run(run_name=args.run_name) as run:
-        mlflow.set_tags({"stage": "6", "step": "shap", "git_commit": _git_commit(args.config)})
+        mlflow.set_tags({"stage": "6", "step": "shap", "git_commit": git_commit(args.config)})
         mlflow.log_params({"sample_size": config.explain.sample_size, "top_k": config.explain.top_k,
                            "shap_version": shap.__version__})
         mlflow.log_metrics({"additivity_error": additivity_error, "library_vs_lightgbm_error": library_error})

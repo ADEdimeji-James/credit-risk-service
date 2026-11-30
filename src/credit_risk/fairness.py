@@ -32,7 +32,7 @@ from sklearn.metrics import roc_auc_score
 
 from credit_risk.config import Config, load_config, project_root_for
 from credit_risk.policy import assign_band, choose_band_thresholds
-from credit_risk.train import _git_commit, _setup_mlflow
+from credit_risk.tracking import git_commit, setup_mlflow
 
 logger = logging.getLogger("credit_risk.fairness")
 
@@ -115,9 +115,9 @@ def main(argv: list[str] | None = None) -> None:
     table.to_csv(report_dir / "fairness_oof.csv", index=False)
 
     flags = table[table[["flag_calibration", "flag_fpr", "flag_fnr"]].any(axis=1)]
-    _setup_mlflow(config)
+    setup_mlflow(config)
     with mlflow.start_run(run_name=f"fairness_{pol.method}") as run:
-        mlflow.set_tags({"stage": "6", "step": "fairness", "git_commit": _git_commit(args.config)})
+        mlflow.set_tags({"stage": "6", "step": "fairness", "git_commit": git_commit(args.config)})
         mlflow.log_params({"method": pol.method, "t_low": round(t_low, 4), "t_high": round(t_high, 4),
                            "calibration_gap_tolerance": config.fairness.calibration_gap_tolerance,
                            "error_ratio_tolerance": config.fairness.error_ratio_tolerance})

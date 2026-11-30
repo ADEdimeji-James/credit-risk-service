@@ -41,7 +41,8 @@ from credit_risk.fairness import add_age_band, fairness_table, print_table
 from credit_risk.features import select_model_inputs
 from credit_risk.pipeline import build_pipeline
 from credit_risk.policy import assign_band, band_summary, choose_band_thresholds, officer_scenarios
-from credit_risk.train import _git_commit, _setup_mlflow, add_all_features, prepare_training_data
+from credit_risk.tracking import git_commit, setup_mlflow
+from credit_risk.train import add_all_features, prepare_training_data
 
 logger = logging.getLogger("credit_risk.holdout")
 
@@ -123,7 +124,7 @@ def main(argv: list[str] | None = None) -> None:
     joblib.dump(model, model_dir / MODEL_FILE)
     metadata = {
         "model_file": MODEL_FILE,
-        "git_commit": _git_commit(args.config),
+        "git_commit": git_commit(args.config),
         "calibration": pol.method,
         "p_star": costs.threshold, "t_low": t_low, "t_high": t_high,
         "bands": "approve if P <= t_low; review if t_low < P <= t_high; decline if P > t_high",
@@ -135,7 +136,7 @@ def main(argv: list[str] | None = None) -> None:
     }
     (model_dir / METADATA_FILE).write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
-    _setup_mlflow(config)
+    setup_mlflow(config)
     with mlflow.start_run(run_name=args.run_name) as run:
         mlflow.set_tags({"stage": "6", "step": "holdout", "git_commit": metadata["git_commit"]})
         mlflow.log_params({"method": pol.method, "t_low": round(t_low, 4), "t_high": round(t_high, 4),

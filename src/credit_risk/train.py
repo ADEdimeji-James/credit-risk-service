@@ -16,10 +16,8 @@ Interview-critical (rewrite from memory once): cross_validate below.
 
 import argparse
 import logging
-import subprocess
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import mlflow
@@ -31,7 +29,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline
 
 from credit_risk.bureau import add_bureau_features, aggregate_bureau, load_bureau
-from credit_risk.config import Config, config_to_dict, load_config, project_root_for
+from credit_risk.config import Config, config_to_dict, load_config
 from credit_risk.data import load_applications, load_or_create_holdout_ids, split_train_holdout
 from credit_risk.evaluate import evaluate_predictions
 from credit_risk.features import (
@@ -41,6 +39,7 @@ from credit_risk.features import (
     select_model_inputs,
 )
 from credit_risk.pipeline import build_pipeline
+from credit_risk.tracking import git_commit, setup_mlflow
 
 logger = logging.getLogger("credit_risk.train")
 
@@ -143,29 +142,6 @@ def summarise(fold_results: list[dict[str, float]]) -> dict[str, float]:
     return summary
 
 
-def _git_commit(config_path: str) -> str:
-    """Current git commit, so every run can be traced back to the exact code."""
-    try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=project_root_for(Path(config_path)),
-            capture_output=True, text=True, check=True,
-        )
-        return out.stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
-
-
-def _setup_mlflow(config: Config) -> None:
-    mlflow.set_tracking_uri(config.mlflow.tracking_uri)
-    name = config.mlflow.experiment_name
-    if mlflow.get_experiment_by_name(name) is None:
-        # Pin the artifact folder to the project root (otherwise it depends on the cwd).
-        config.mlflow.artifact_dir.mkdir(parents=True, exist_ok=True)
-        mlflow.create_experiment(name, artifact_location=config.mlflow.artifact_dir.as_uri())
-    mlflow.set_experiment(name)
-
-
 def _run_params(config: Config, X: pd.DataFrame, groups_sizes: dict[str, int]) -> dict[str, Any]:
     params = {
         "model": config.model.name,
@@ -197,9 +173,9 @@ def main(argv: list[str] | None = None) -> None:
     pipeline = build_pipeline(config.model.name, config.model.active_params, groups, config.seed)
 
     # 3. Cross-validate, refit on the whole training part, log everything.
-    _setup_mlflow(config)
+    setup_mlflow(config)
     with mlflow.start_run(run_name=args.run_name) as run:
-        mlflow.set_tags({"stage": "5", "git_commit": _git_commit(args.config)})
+        mlflow.set_tags({"stage": "5", "git_commit": git_commit(args.config)})
         mlflow.log_params(_run_params(config, X, group_sizes))
         mlflow.log_dict(config_to_dict(config), "config_resolved.yaml")  # includes --set overrides
         mlflow.log_dict(groups.as_dict(), "column_groups.json")
