@@ -1,0 +1,14 @@
+{
+  "method": "sigmoid",
+  "p_star": 0.2631578947368421,
+  "t_low": 0.2088850339880737,
+  "t_high": 0.31743075548561045,
+  "review_share_target": 0.05,
+  "approval_floor": 0.9,
+  "officer_scenarios_uplift": {
+    "decline_all_review": 1362.4556924978097,
+    "approve_all_review": 1519.0562908523425,
+    "follow_model": 1791.5067802673148,
+    "perfect_officers": 6009.1541738480155
+  }
+}
