@@ -16,6 +16,7 @@ API_MODULES = [
     "credit_risk.policy",
     "credit_risk.explain",
     "credit_risk.tracking",
+    "credit_risk.api.schemas",
 ]
 TRAINING_ONLY = ["mlflow", "shap", "matplotlib"]
 
