@@ -1,0 +1,23 @@
+# Only requirements.txt, pyproject.toml, README.md and src/ are needed in the image.
+# Data and anything derived from it must never enter the build context (licence).
+data/
+models/
+mlflow.db
+mlartifacts/
+reports/
+notebooks/
+scratch/
+docs/
+tests/
+scripts/
+examples/
+.venv/
+.git/
+.github/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.env

@@ -215,3 +215,47 @@ class ScoringRequest(StrictModel):
 
     application: Application
     bureau: BureauSummary | None
+
+
+# Text columns: kept as strings and encoded by the pipeline's OrdinalEncoder. The service
+# checks at startup that this list equals the model's categorical column group.
+CATEGORICAL_FIELDS = (
+    "NAME_CONTRACT_TYPE", "FLAG_OWN_CAR", "FLAG_OWN_REALTY", "NAME_TYPE_SUITE",
+    "NAME_INCOME_TYPE", "NAME_EDUCATION_TYPE", "NAME_HOUSING_TYPE", "OCCUPATION_TYPE",
+    "WEEKDAY_APPR_PROCESS_START", "ORGANIZATION_TYPE", "FONDKAPREMONT_MODE",
+    "HOUSETYPE_MODE", "WALLSMATERIAL_MODE", "EMERGENCYSTATE_MODE",
+)
+
+Band = Literal["approve", "review", "decline"]
+
+
+# ---------------------------------------------------------------------- responses
+class PredictionResponse(BaseModel):
+    p_default: float = Field(description="Calibrated probability of payment difficulty")
+    band: Band = Field(description="approve if p <= t_low; review if p <= t_high; else decline")
+    p_star: float = Field(description="Break-even probability from the cost matrix")
+    t_low: float
+    t_high: float
+    model_version: str
+
+
+class ReasonCode(BaseModel):
+    feature: str
+    value: str | float = Field(description='The input value; "missing" when null')
+    contribution_log_odds: float = Field(description="Push on the log-odds of default (> 0 = riskier)")
+    odds_multiplier: float = Field(description="exp(contribution): factor on the odds of default")
+
+
+class ExplanationResponse(PredictionResponse):
+    reasons: list[ReasonCode] = Field(description="Features that pushed risk UP, largest first")
+    note: str
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    model_loaded: bool
+    model_version: str
+    calibration: str
+    t_low: float
+    t_high: float
+    versions: dict[str, str]

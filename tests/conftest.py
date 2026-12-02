@@ -183,3 +183,52 @@ def build_model_data(config, applications: pd.DataFrame):
 def model_data(config):
     """(X, y, groups) ready for build_pipeline. Session-scoped: built once, never mutated."""
     return build_model_data(config, make_applications())
+
+
+@pytest.fixture(scope="session")
+def served_model_dir(tmp_path_factory, config):
+    """A tiny calibrated LightGBM, trained on synthetic REQUESTS and saved like holdout.py
+    saves the real model. The API tests serve this; the real model never enters CI.
+
+    Training it through requests_to_frame() also proves that the request schema produces
+    a frame the pipeline can fit on.
+    """
+    pytest.importorskip("lightgbm")
+    import json
+    import platform
+
+    import joblib
+    import lightgbm
+    import sklearn
+    from sklearn.calibration import CalibratedClassifierCV
+
+    from credit_risk.api.schemas import ScoringRequest
+    from credit_risk.pipeline import build_pipeline
+    from credit_risk.predict import METADATA_FILE, requests_to_frame, serving_columns
+    from payloads import random_requests
+
+    bodies, y = random_requests(400, seed=0)
+    X = requests_to_frame([ScoringRequest.model_validate(b) for b in bodies], serving_columns())
+    groups = resolve_column_groups(X, config)
+    pipeline = build_pipeline("lightgbm", FAST_LGBM, groups, seed=0)
+    model = CalibratedClassifierCV(pipeline, method="sigmoid", cv=3, ensemble=False)
+    model.fit(X, pd.Series(y, index=X.index))
+    p = model.predict_proba(X)[:, 1]
+
+    model_dir = tmp_path_factory.mktemp("model")
+    joblib.dump(model, model_dir / "model.joblib")
+    metadata = {
+        "model_file": "model.joblib",
+        "git_commit": "test-model",
+        "calibration": "sigmoid",
+        "p_star": 0.2632,
+        "t_low": float(np.quantile(p, 0.5)),
+        "t_high": float(np.quantile(p, 0.8)),
+        "input_columns": list(X.columns),
+        "column_groups": groups.as_dict(),
+        "versions": {"python": platform.python_version(), "scikit-learn": sklearn.__version__,
+                     "lightgbm": lightgbm.__version__, "pandas": pd.__version__,
+                     "numpy": np.__version__},
+    }
+    (model_dir / METADATA_FILE).write_text(json.dumps(metadata), encoding="utf-8")
+    return model_dir
