@@ -30,3 +30,6 @@ mlflow.db
 
 # Personal practice files (not part of the project)
 scratch/
+
+# Local assistant instructions (kept on this machine, not published)
+CLAUDE.md
